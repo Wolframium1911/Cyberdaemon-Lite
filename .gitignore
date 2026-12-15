@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+*.sqlite3
+/data/
+logs/
+*.wav
+config.yaml
+.pytest-basetemp*/
+*.log
+build/
+*.egg-info/
+.DS_Store
+Thumbs.db

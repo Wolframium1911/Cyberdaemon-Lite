@@ -1,0 +1,8 @@
+#!/bin/sh
+# CD Lite kernel guard: blocks the commit on exit code 2 (refused) or 3 (error).
+python -m cdlite.guards.kernel --staged "$@"
+code=$?
+if [ "$code" -eq 2 ] || [ "$code" -eq 3 ]; then
+    exit "$code"
+fi
+exit 0

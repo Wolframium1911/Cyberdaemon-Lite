@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="cdlite-token" content="__CDLITE_TOKEN__">
+<title>Cyberdaemon</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23050202'/%3E%3Crect x='10' y='12' width='44' height='40' rx='6' fill='none' stroke='%23ff3b26' stroke-width='3'/%3E%3Cpath d='M18 26h28M18 34h20M18 42h24' stroke='%23ff8a75' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+<script type="importmap">{"imports":{"three":"/static/vendor/three.module.min.js","three/addons/":"/static/vendor/addons/"}}</script>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span id="brandName">CD</span><span class="brand-sub">Cyberdaemon</span></div>
+  <span class="top-actions"><button id="settingsBtn" type="button" class="gear-btn" aria-label="Open settings" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.6"/><circle cx="9" cy="17" r="2.6"/></svg><span>Settings</span>
+  </button></span>
+</header>
+
+<main id="layout" class="layout">
+  <section class="stage-panel" aria-label="Avatar">
+    <div id="stage" class="stage cd-face">
+      <div class="stage-glow" aria-hidden="true"></div>
+      <img class="stage-img base" src="/static/cdorganic.png" alt="CD, your companion avatar" width="768" height="768">
+      <img class="stage-img glitch-layer" src="/static/cdorganic.png" alt="" aria-hidden="true" width="768" height="768">
+      <div id="shareChip" class="share-chip" hidden>
+        <span class="share-chip-label"><span class="share-dot" aria-hidden="true"></span>She sees your screen when you talk</span>
+        <video id="sharePreview" class="share-preview" muted playsinline aria-label="Shared screen preview"></video>
+      </div>
+      <div class="stage-scanlines" aria-hidden="true"></div>
+      <div class="stage-vignette" aria-hidden="true"></div>
+    </div>
+    <div class="stage-hud">
+    <p id="stageStatus" class="stage-status" role="status">Connecting...</p>
+    <div class="call-bar pocket-card" role="toolbar" aria-label="Call controls">
+      <button id="micMuteBtn" type="button" class="pocket-btn" aria-pressed="false" aria-label="Mute microphone"><span class="pocket-circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg></span><span class="pocket-label">MIC</span><span class="pocket-state" id="state-micMuteBtn">ON</span></button>
+      <button id="speakerBtn" type="button" class="pocket-btn" aria-pressed="true" aria-label="Toggle spoken replies"><span class="pocket-circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg></span><span class="pocket-label">VOICE</span><span class="pocket-state" id="state-speakerBtn">ON</span></button>
+      <button id="shareBtn" type="button" class="pocket-btn" aria-pressed="false" aria-label="Toggle screen share"><span class="pocket-circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg></span><span class="pocket-label">VISION</span><span class="pocket-state" id="state-shareBtn">OFF</span></button>
+      <span id="micMeter" class="mic-meter" hidden><span id="micMeterFill" class="mic-meter-fill"></span></span>
+      <button id="endCallBtn" type="button" class="pocket-btn" aria-label="End call" disabled><span class="pocket-circle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.6 13.4C5.2 10.9 8.5 9.6 12 9.6s6.8 1.3 9.4 3.8c.5.5.6 1.2.2 1.8l-1.3 1.9c-.4.6-1.2.8-1.8.5l-2.6-1.2c-.5-.2-.8-.8-.7-1.3l.3-1.9c-1.1-.4-2.3-.6-3.5-.6s-2.4.2-3.5.6l.3 1.9c.1.5-.2 1.1-.7 1.3l-2.6 1.2c-.6.3-1.4.1-1.8-.5L2.4 15.2c-.4-.6-.3-1.3.2-1.8z"/></svg></span><span class="pocket-label">END</span><span class="pocket-state" id="state-endCallBtn">CALL</span></button>
+    </div>
+    </div>
+    <noscript><p>Cyberdaemon server is running</p><p>Enable JavaScript to chat, or use the text interface.</p></noscript>
+  </section>
+
+  <section id="chatPanel" class="chat-panel" aria-label="Chat">
+    <div class="chat-head">
+      <div class="chat-id">
+        <span id="chatAvatar" class="chat-avatar" aria-hidden="true">C</span>
+        <div class="chat-id-text">
+          <h2 id="chatTitle">Chat</h2>
+          <button id="brainChip" type="button" class="brain-chip" aria-label="Brain in use. Open brain settings"><span class="brain-dot" aria-hidden="true"></span><span id="brainChipText">No brain yet</span></button>
+        </div>
+      </div>
+      <span id="reconnectDot" class="reconnect" hidden><span class="dot dot-warn" aria-hidden="true"></span>Reconnecting</span>
+      <button id="memoryBtn" type="button" class="chat-tool" aria-haspopup="dialog" aria-expanded="false" aria-controls="memoryDrawer" aria-label="What she remembers"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5a3 3 0 0 0-3 3v.2a3 3 0 0 0-2 5.3 3 3 0 0 0 2 5 3 3 0 0 0 5.5 1.5V6a2.5 2.5 0 0 0-2.5-1.5z"/><path d="M14.5 4.5a3 3 0 0 1 3 3v.2a3 3 0 0 1 2 5.3 3 3 0 0 1-2 5 3 3 0 0 1-5.5 1.5"/><path d="M12 9h2.5M12 14h3"/></svg><span id="memoryCount" class="chat-tool-count">0</span></button>
+      <button id="chatToggleBtn" type="button" class="icon-btn chat-toggle" aria-expanded="true" aria-controls="chatPanel" aria-label="Collapse chat panel"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M15 4.5v15"/><path class="rail-pane" d="M17 8.5h2M17 11.5h2" stroke-linecap="round"/></svg></button>
+    </div>
+    <div id="memoryDrawer" class="memory-drawer" role="region" aria-labelledby="memoryTitle" hidden>
+      <div class="memory-head">
+        <div>
+          <h3 id="memoryTitle">What she remembers</h3>
+          <p class="memory-sub">Every memory shows where it came from. Forget anything, any time.</p>
+        </div>
+        <button id="memoryClose" type="button" class="chat-tool" aria-label="Close memory"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <form id="memoryForm" class="memory-form">
+        <label class="sr-only" for="memoryInput">Teach her something</label>
+        <input id="memoryInput" type="text" maxlength="500" placeholder="Teach her something: I take my coffee black" autocomplete="off">
+        <button type="submit" class="primary">Keep</button>
+      </form>
+      <ul id="memoryList" class="memory-list"></ul>
+      <p id="memoryEmpty" class="memory-empty">Nothing yet. Say &ldquo;remember that&hellip;&rdquo; in chat, or teach her above.</p>
+    </div>
+    <div id="log" class="log" aria-live="polite" aria-label="Conversation">
+      <div class="log-hint">Say something to get started.</div>
+    </div>
+    <form id="chatForm" class="chat-form">
+      <label class="sr-only" for="chatInput">Message</label>
+      <textarea id="chatInput" rows="1" placeholder="Message CD..." autocomplete="off"></textarea>
+      <button id="sendBtn" type="submit" class="primary" disabled>Send</button>
+    </form>
+    <p class="hint"><kbd>Enter</kbd> send <span aria-hidden="true">&middot;</span> <kbd>Shift</kbd>+<kbd>Enter</kbd> new line <span aria-hidden="true">&middot;</span> hold <kbd>Space</kbd> to talk <span aria-hidden="true">&middot;</span> <kbd>M</kbd> mic <span aria-hidden="true">&middot;</span> <kbd>Esc</kbd> stop</p>
+  </section>
+</main>
+
+<dialog id="setupDialog" class="dialog" aria-labelledby="setupTitle">
+  <div class="dialog-head">
+    <div>
+      <p id="setupStepLabel" class="step-label">1 OF 3</p>
+      <h2 id="setupTitle" tabindex="-1">Name</h2>
+    </div>
+  </div>
+  <div id="setupStep1" class="step-body" data-title="Name"></div>
+  <div id="setupStep2" class="step-body" hidden data-title="Avatar"></div>
+  <div id="setupStep3" class="step-body" hidden data-title="Providers"></div>
+  <p id="setupError" class="error-text" role="alert" hidden></p>
+  <div class="dialog-actions">
+    <button id="setupBack" type="button">Back</button>
+    <span class="spacer"></span>
+    <button id="setupSkip" type="button">Skip this step</button>
+    <button id="setupNext" type="button" class="primary">Next</button>
+  </div>
+</dialog>
+
+<dialog id="settingsDialog" class="dialog settings-dialog" aria-labelledby="settingsTitle">
+  <div class="dialog-head">
+    <div>
+      <h2 id="settingsTitle" tabindex="-1">Settings</h2>
+      <p class="settings-sub">Changes apply when you press Save.</p>
+    </div>
+    <button id="settingsClose" type="button" class="icon-btn settings-close" aria-label="Close settings"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="settings-body">
+    <div class="tabs" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+      <button id="tabBtnBrain" type="button" role="tab" aria-selected="true" aria-controls="tabBrain" data-tab="brain"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5a3 3 0 0 0-3 3v.2a3 3 0 0 0-2 5.3 3 3 0 0 0 2 5 3 3 0 0 0 5.5 1.5V6a2.5 2.5 0 0 0-2.5-1.5z"/><path d="M14.5 4.5a3 3 0 0 1 3 3v.2a3 3 0 0 1 2 5.3 3 3 0 0 1-2 5 3 3 0 0 1-5.5 1.5"/></svg></span><span class="tab-text"><span class="tab-label">Brain</span><span id="tabStatusBrain" class="tab-status"></span></span></button>
+      <button id="tabBtnVoice" type="button" role="tab" aria-selected="false" aria-controls="tabVoice" data-tab="voice" tabindex="-1"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3z"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg></span><span class="tab-text"><span class="tab-label">Voice</span><span id="tabStatusVoice" class="tab-status"></span></span></button>
+      <button id="tabBtnLook" type="button" role="tab" aria-selected="false" aria-controls="tabLook" data-tab="look" tabindex="-1"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/></svg></span><span class="tab-text"><span class="tab-label">Look</span><span id="tabStatusLook" class="tab-status"></span></span></button>
+      <button id="tabBtnPersona" type="button" role="tab" aria-selected="false" aria-controls="tabPersona" data-tab="persona" tabindex="-1"><span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5h14v10H9l-4 3.5z"/><path d="M9 9.5h6M9 12.5h4"/></svg></span><span class="tab-text"><span class="tab-label">Persona</span><span id="tabStatusPersona" class="tab-status"></span></span></button>
+    </div>
+    <div class="settings-panels">
+      <div id="tabBrain" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnBrain"></div>
+      <div id="tabVoice" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnVoice" hidden></div>
+      <div id="tabLook" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnLook" hidden></div>
+      <div id="tabPersona" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnPersona" hidden></div>
+      <p id="settingsLoading" class="small-note" role="status" hidden>Loading...</p>
+    </div>
+  </div>
+  <p id="settingsError" class="error-text" role="alert" hidden></p>
+  <p id="settingsMsg" class="ok-text" role="status" hidden></p>
+  <div id="settingsUnsaved" class="unsaved-bar" hidden>
+    <span>You have unsaved changes.</span>
+    <button id="settingsKeepEditing" type="button">Keep editing</button>
+    <button id="settingsDiscard" type="button">Discard</button>
+  </div>
+  <div class="dialog-actions">
+    <button id="runSetupAgain" type="button">Run setup again</button>
+    <span class="spacer"></span>
+    <button id="settingsSave" type="button" class="primary">Save changes</button>
+  </div>
+</dialog>
+
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

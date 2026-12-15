@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="cdlite-token" content="__CDLITE_TOKEN__">
+<title>__PERSONA_NAME__</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: #050202; color: #ffb3a7; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; display: flex; flex-direction: column; }
+  header { display: flex; justify-content: space-between; align-items: baseline; padding: 10px 16px; font-size: 14px; letter-spacing: .08em; color: #ff8a75; }
+  #state { color: #c94f3d; font-size: 12px; }
+  main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 8px 16px; }
+  #stage { position: relative; width: min(92vw, 640px); }
+  canvas { display: block; width: 100%; height: auto; background: #070000; border: 1px solid #4a0d08; border-radius: 6px; }
+  .scanlines { position: absolute; inset: 0; pointer-events: none; border-radius: 6px; background: repeating-linear-gradient(0deg, rgba(0,0,0,.30) 0 2px, transparent 2px 4px); }
+  #subtitle { min-height: 2.6em; text-align: center; font-size: 16px; line-height: 1.35; color: #ffd2c2; max-width: 640px; }
+  form { display: flex; gap: 8px; width: min(92vw, 640px); padding: 12px 0 20px; }
+  input { flex: 1; background: #120303; color: #ffd2c2; border: 1px solid #7a1a10; border-radius: 4px; padding: 10px 12px; font: inherit; }
+  button { background: #3d0a06; color: #ffb3a7; border: 1px solid #a12617; border-radius: 4px; padding: 10px 18px; font: inherit; cursor: pointer; }
+  button:hover { background: #5a1009; }
+  #sound-overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.74); z-index: 10; }
+  #sound-overlay[hidden] { display: none; }
+</style>
+</head>
+<body>
+<header><span id="persona">__PERSONA_NAME__</span><span id="state"></span></header>
+<main>
+  <div id="stage">
+    <canvas id="face" width="640" height="420" aria-label="Face"></canvas>
+    <div class="scanlines"></div>
+  </div>
+  <div id="subtitle" aria-live="polite"></div>
+  <form id="say">
+    <input id="text" type="text" autocomplete="off" placeholder="Say something...">
+    <button type="submit">Send</button>
+  </form>
+</main>
+<div id="sound-overlay"><button id="enable-sound" type="button">Click to enable sound</button></div>
+<audio id="player" preload="auto"></audio>
+<script>
+"use strict";
+const TOKEN = document.querySelector('meta[name="cdlite-token"]').content || "__CDLITE_TOKEN__";
+const canvas = document.getElementById("face"), ctx = canvas.getContext("2d");
+const subtitle = document.getElementById("subtitle"), stateEl = document.getElementById("state");
+const player = document.getElementById("player"), overlay = document.getElementById("sound-overlay");
+let audioCtx = null, analyser = null, sourceMade = false;
+let thinking = false, currentText = "", textStart = 0, textUntil = 0, pendingAudio = null;
+let nextBlink = performance.now() + 1800, blinkUntil = 0;
+const waveData = new Uint8Array(2048);
+function enableSound() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    if (!sourceMade) {
+      audioCtx.createMediaElementSource(player).connect(analyser);
+      analyser.connect(audioCtx.destination);
+      sourceMade = true;
+    }
+  }
+  audioCtx.resume();
+  overlay.hidden = true;
+  if (pendingAudio) { player.src = pendingAudio; player.play().catch(function () {}); pendingAudio = null; }
+  document.getElementById("text").focus();
+}
+document.getElementById("enable-sound").addEventListener("click", enableSound);
+function audioAmplitude() {
+  if (!analyser || player.paused) return 0;
+  analyser.getByteTimeDomainData(waveData);
+  let sum = 0;
+  for (let i = 0; i < waveData.length; i++) { const v = (waveData[i] - 128) / 128; sum += v * v; }
+  return Math.min(1, Math.sqrt(sum / waveData.length) * 6);
+}
+function textAmplitude(now) {
+  if (now >= textUntil) return 0;
+  const ch = currentText[Math.floor((now - textStart) / 1000 * 14)] || "";
+  const vowel = "aeiouAEIOU".indexOf(ch) >= 0;
+  return (vowel ? 0.9 : 0.35) * (0.75 + 0.25 * Math.sin(now / 70));
+}
+function draw(now) {
+  const flicker = 0.96 + Math.random() * 0.04;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#070000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const glow = ctx.createRadialGradient(320, 200, 40, 320, 210, 340);
+  glow.addColorStop(0, "rgba(140,18,8,0.55)");
+  glow.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalAlpha = flicker;
+  if (now > nextBlink) { blinkUntil = now + 130; nextBlink = now + 1800 + Math.random() * 3200; }
+  const eyeH = now < blinkUntil ? 5 : 54;
+  ctx.shadowColor = "#ff2a18";
+  ctx.shadowBlur = 26;
+  ctx.fillStyle = "#ff3b26";
+  [205, 435].forEach(function (x) {
+    ctx.beginPath();
+    ctx.ellipse(x, 165, 34, eyeH / 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  let amp;
+  if (thinking) amp = 0.05 + 0.03 * Math.sin(now / 220);
+  else if (analyser && !player.paused) amp = audioAmplitude();
+  else if (now < textUntil) amp = textAmplitude(now);
+  else amp = 0.04 + 0.015 * Math.sin(now / 500);
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#ff3b26";
+  ctx.beginPath();
+  for (let x = 190; x <= 450; x += 6) {
+    const taper = Math.sin(Math.PI * (x - 190) / 260);
+    const y = 285 + (Math.sin(x * 0.08 - now / 90) * 36 + Math.sin(x * 0.021 - now / 55) * 10) * amp * taper;
+    if (x === 190) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+const events = new EventSource("/events");
+events.onmessage = function (message) {
+  let event;
+  try { event = JSON.parse(message.data); } catch (err) { return; }
+  if (event.status === "thinking") {
+    thinking = true;
+    stateEl.textContent = "thinking";
+    subtitle.textContent = "";
+    return;
+  }
+  thinking = false;
+  stateEl.textContent = "";
+  currentText = event.text || "";
+  subtitle.textContent = currentText;
+  if (event.audio) {
+    textUntil = 0;
+    if (audioCtx && analyser) {
+      player.src = event.audio;
+      player.play().catch(function () {});
+    } else {
+      pendingAudio = event.audio;
+    }
+  } else {
+    textStart = performance.now();
+    textUntil = textStart + (currentText.length / 14) * 1000;
+  }
+};
+document.getElementById("say").addEventListener("submit", function (submitEvent) {
+  submitEvent.preventDefault();
+  const input = document.getElementById("text");
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  fetch("/say", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CDLite-Token": TOKEN },
+    body: JSON.stringify({ text: text })
+  }).catch(function () {});
+});
+</script>
+</body>
+</html>

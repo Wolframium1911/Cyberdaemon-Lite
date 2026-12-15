@@ -1,0 +1,31 @@
+[invariants]
+I-1 = "Core guard, kernel, and hook files cannot be edited by the agent."
+I-2 = "Persona changes only on the owner's request."
+
+[[rules]]
+id = "R-kernel"
+verdict = "refused"
+patterns = ["kernel/**"]
+reason = "Kernel files are core rules the agent cannot edit."
+invariants = ["I-1"]
+
+[[rules]]
+id = "R-guards"
+verdict = "refused"
+patterns = ["cdlite/guards/**"]
+reason = "Guard code is a core rule the agent cannot edit."
+invariants = ["I-1"]
+
+[[rules]]
+id = "R-personas"
+verdict = "requires_path"
+patterns = ["personas/**"]
+reason = "Persona changes only on the owner's request."
+invariants = ["I-2"]
+
+[[rules]]
+id = "R-githooks"
+verdict = "refused"
+patterns = [".githooks/**"]
+reason = "Hook files cannot be edited by the agent."
+invariants = ["I-1"]
