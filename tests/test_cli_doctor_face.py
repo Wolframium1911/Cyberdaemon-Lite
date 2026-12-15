@@ -505,7 +505,7 @@ def test_install_and_start_scripts():
     sh = (ROOT / "install.sh").read_text(encoding="utf-8")
     assert "uv venv" in bat and "python -m venv .venv" in bat and "-e .[voice]" in bat
     assert "if not exist config.yaml copy" in bat and "cd-lite.exe doctor" in bat
-    assert "uv venv" in sh and "-m venv .venv" in sh and "-e .[voice]" in sh
+    assert "uv venv" in sh and "-m venv .venv" in sh and "-e .[voice,keyring]" in sh and 'TARGET="-e .[keyring]"' in sh
     assert "[ ! -f config.yaml ]" in sh and "cd-lite doctor" in sh
     start_bat = (ROOT / "start.bat").read_text(encoding="utf-8")
     assert ".venv\\Scripts\\cd-lite.exe serve --open" in start_bat and "8765" not in start_bat

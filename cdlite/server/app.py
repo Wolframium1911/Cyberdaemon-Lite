@@ -841,7 +841,7 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
                     break
                 try:
                     kind, value = await asyncio.wait_for(queue.get(), timeout=0.05)
-                except TimeoutError:
+                except asyncio.TimeoutError:  # not the builtin TimeoutError before 3.11
                     continue
                 if kind == "delta":
                     parts.append(str(value)); await websocket.send_json({"type": "delta", "text": str(value)})

@@ -12,9 +12,10 @@ if [ -z "$PY" ] || ! "$PY" -c 'import sys; raise SystemExit(0 if sys.version_inf
   echo "Install it from https://www.python.org/downloads/ then run ./install.sh again."
   exit 1
 fi
-TARGET="-e ."
+# keyring keeps API keys in the system keychain (Keychain, Secret Service).
+TARGET="-e .[keyring]"
 if [ "${1:-}" = "--voice" ]; then
-  TARGET="-e .[voice]"
+  TARGET="-e .[voice,keyring]"
 fi
 if command -v uv >/dev/null 2>&1; then
   echo "CD Lite uses its own .venv folder in this directory."

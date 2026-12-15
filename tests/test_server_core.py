@@ -325,6 +325,8 @@ def test_doctor_provider_lines(tmp_path, monkeypatch, capsys):
     data_dir = tmp_path / "doctor-data"
     monkeypatch.setenv("CDLITE_DATA_DIR", str(data_dir))
     store = SecretStore()
+    if not store.persistent:  # doctor reads keys from another store instance
+        pytest.skip("no persistent key store here (no DPAPI, no usable keyring)")
     store.set("openrouter", SECRET)
     store.set("openai", SECRET)
     cfg = write_config(tmp_path, 'app:\n  llm_provider: "openrouter"\n  tts_provider: "none"\n  stt_provider: "openai_stt"\n')
@@ -355,3 +357,29 @@ def test_serve_cli_dispatch(monkeypatch):
 def test_start_scripts_run_serve():
     assert "cd-lite.exe serve --open" in (ROOT / "start.bat").read_text(encoding="utf-8")
     assert "cd-lite serve --open" in (ROOT / "start.sh").read_text(encoding="utf-8")
+
+
+def test_doctor_says_when_keys_live_in_memory_only(tmp_path, monkeypatch, capsys):
+    import cdlite.secrets as secrets_mod
+    real = secrets_mod.SecretStore
+    monkeypatch.setattr(secrets_mod, "SecretStore", lambda *a, **k: real(tmp_path / "mem", backend="memory"))
+    cfg = write_config(tmp_path, 'app:\n  llm_provider: "openrouter"\n  tts_provider: "none"\n  stt_provider: "openai_stt"\n')
+
+    class Resp:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"data":[{"id":"m1"}]}'
+
+    assert run_doctor(cfg, opener=lambda request, timeout=None: Resp()) == 1
+    out = capsys.readouterr().out
+    assert "OpenRouter: keys can only be kept in memory on this system" in out
+    assert 'pip install "cd-lite[keyring]"' in out
+
+
+def test_stream_turn_catches_asyncio_timeout_on_every_python():
+    # Before 3.11, asyncio.wait_for raises asyncio.TimeoutError, which is not
+    # the builtin TimeoutError: catching the builtin crashed the chat on 3.10.
+    src = (Path(__file__).resolve().parents[1] / "cdlite" / "server" / "app.py").read_text(encoding="utf-8")
+    assert "except asyncio.TimeoutError:" in src
+    assert "except TimeoutError:" not in src

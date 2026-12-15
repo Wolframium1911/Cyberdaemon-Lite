@@ -120,7 +120,7 @@ Then download the model (large-v3-turbo, about 1.6 GB) from its card in **Settin
 ## Privacy and security
 
 - The server listens on `127.0.0.1` only. Every write and the chat socket need a per-session token, and requests from other hosts or origins are refused.
-- API keys are kept in the Windows DPAPI store, or the OS keyring elsewhere (with the `keyring` extra). They never go into `config.yaml`, logs or HTTP responses, and known keys are scrubbed from log lines.
+- API keys are kept in the Windows DPAPI store, or in the system keychain on macOS and Linux (`install.sh` adds the `keyring` extra for that). On a system with no keychain, keys live in memory until the app closes, and the app and `cd-lite doctor` say so. They never go into `config.yaml`, logs or HTTP responses, and known keys are scrubbed from log lines.
 - Nothing leaves your computer except the requests you set up: chat goes to the brain you picked and audio to the speech services you picked. A screen snapshot is sent only while VISION is on, and only with a message you send.
 
 ## How a turn works

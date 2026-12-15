@@ -67,6 +67,8 @@ def _provider_report(config_path, ok, fix) -> None:
             ok(f"{entry.label}: text only mode needs no voice server.")
         elif entry.id == "whisper_local":
             (ok if whisper_status() == "ready" else fix)(f"{entry.label}: local model {entry.default_model} is ready." if whisper_status() == "ready" else f"{entry.label}: local model {entry.default_model} is not downloaded yet. Download it, then run cd-lite doctor again.")
+        elif entry.needs_key and not store.persistent:
+            fix(f"{entry.label}: keys can only be kept in memory on this system, so they are lost on restart. Install the keyring extra: pip install \"cd-lite[keyring]\".")
         elif entry.needs_key:
             (ok if store.status(entry.canonical_key_provider)["set"] else fix)(f"{entry.label}: key is saved." if store.status(entry.canonical_key_provider)["set"] else f"{entry.label}: no key is saved. Paste one from {friendly_key_source(entry)}.")
         elif entry.base_url:

@@ -113,8 +113,11 @@ class SecretStore:
                 pass
         elif wanted in ("auto", "keyring") and not sys.platform.startswith("win"):
             try:
-                import keyring  # noqa: F401
-                self.backend, self.persistent = "keyring", True
+                import keyring
+                from keyring.backends import fail
+                # A headless system has keyring but no backend to keep keys in.
+                if not isinstance(keyring.get_keyring(), fail.Keyring):
+                    self.backend, self.persistent = "keyring", True
             except Exception:
                 pass
         install_logging_filter()
