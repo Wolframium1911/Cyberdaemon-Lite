@@ -1,6 +1,6 @@
 """CD Lite 2 web server: FastAPI on 127.0.0.1, Host + token guards, no CORS."""
 from __future__ import annotations
-import asyncio, json, logging, os, re, secrets, threading, webbrowser
+import asyncio, dataclasses, json, logging, os, re, secrets, threading, webbrowser
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -155,9 +155,18 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
                 store.note_key(value)
         return value
 
+    def provider_named(name: str, settings: Any = None) -> Provider | None:
+        """A provider with the server address the user set for it, if any."""
+        entry = get_provider(name)
+        if entry is None or not entry.is_local:
+            return entry
+        urls = getattr(settings if settings is not None else load_settings_safe(), "local_urls", None) or {}
+        url = urls.get(entry.id) if isinstance(urls, dict) else None
+        return dataclasses.replace(entry, base_url=url) if url else entry
+
     def provider_for_key_request(name: str) -> Provider | None:
         """Resolve a provider id for key/test routes; ``groq`` is the Groq key id."""
-        entry = get_provider(name)
+        entry = provider_named(name)
         if entry is None and str(name or "").strip().lower() == "groq":
             entry = get_provider("groq_stt")
         return entry
@@ -201,7 +210,8 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
         return base.removesuffix("/v1") + "/api/tags" if provider.id == "ollama" else base + "/models"
 
     async def detect_all() -> dict[str, Any]:
-        targets = [get_provider(pid) for pid in ("ollama", "lmstudio", "llamacpp", "kokoro")]
+        current = load_settings_safe()
+        targets = [provider_named(pid, current) for pid in ("ollama", "lmstudio", "llamacpp", "kokoro")]
         async with httpx.AsyncClient(transport=transport, timeout=0.8) as client:
             async def probe(provider: Provider) -> bool:
                 try:
@@ -211,6 +221,7 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
             values = await asyncio.gather(*(probe(p) for p in targets if p))
         results = {p.id: bool(up) for p, up in zip([p for p in targets if p], values)}
         results["whisper_local"], results["whisper_status"] = whisper_status() == "ready", whisper_status()
+        results["whisper_device"] = stt_mod.loaded_device()
         return results
 
     async def fetch_models(provider: Provider, client: httpx.AsyncClient, settings: Any) -> list[str]:
@@ -258,9 +269,11 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
     @app.get("/api/providers")
     async def providers():
         detected = await detect_all()
+        current = load_settings_safe()
         entries = []
         for provider in PROVIDERS:
-            entry = provider.as_dict()
+            entry = provider_named(provider.id, current).as_dict()
+            entry["default_base_url"] = provider.base_url
             try:
                 entry["key"] = store.status(provider.canonical_key_provider)
             except Exception:
@@ -279,12 +292,12 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
     @app.get("/api/local/detect")
     async def local_detect():
         d = await detect_all()
-        return {"ollama": bool(d.get("ollama")), "lmstudio": bool(d.get("lmstudio")), "llamacpp": bool(d.get("llamacpp")), "kokoro": bool(d.get("kokoro")), "whisper_local": bool(d.get("whisper_local")), "whisper_status": d.get("whisper_status", "not_downloaded")}
+        return {"ollama": bool(d.get("ollama")), "lmstudio": bool(d.get("lmstudio")), "llamacpp": bool(d.get("llamacpp")), "kokoro": bool(d.get("kokoro")), "whisper_local": bool(d.get("whisper_local")), "whisper_status": d.get("whisper_status", "not_downloaded"), "whisper_device": d.get("whisper_device")}
 
     @app.get("/api/models")
     async def models(provider: str | None = None):
         settings = load_settings_safe()
-        entry = get_provider((provider or settings.llm_provider or "").strip().lower())
+        entry = provider_named((provider or settings.llm_provider or "").strip().lower(), settings)
         if entry is None:
             return err(f"Unknown provider '{provider}'.", 404)
         async with httpx.AsyncClient(transport=transport, timeout=8) as client:
@@ -437,6 +450,15 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
             return {"ok": False, "message": redact(upstream_message(provider, timeout=True))}
         except Exception:
             return {"ok": False, "message": redact(upstream_message(provider))}
+        if resp.status_code in (400, 422):
+            reason = _excerpt(resp, key)
+            try:
+                found = resp.json()
+                found = found.get("error") or found.get("detail") or found if isinstance(found, dict) else found
+                reason = str(found.get("message") if isinstance(found, dict) else found)[:200] or reason
+            except Exception:
+                pass
+            return {"ok": False, "message": redact(f"{provider.label} refused the request: {reason}")}
         if resp.status_code >= 400:
             return {"ok": False, "message": redact(upstream_message(provider, resp.status_code, model))}
         if require_content and not resp.content:
@@ -490,11 +512,24 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
         return {"ok": True, "message": redact(f"{provider.label} is working.")}
 
     @app.post("/api/test/{provider}")
-    async def test_provider(provider: str):
+    async def test_provider(provider: str, request: Request):
         entry = provider_for_key_request(provider)
         if entry is None:
             return JSONResponse({"ok": False, "message": redact(f"Unknown provider '{provider}'.")}, status_code=404)
         settings = load_settings_safe()
+        # The Test button sends what is on screen, saved or not: a test of the
+        # old choice would pass while the one you just picked fails.
+        try:
+            shown = await request.json() if (await request.body()) else {}
+        except Exception:
+            shown = {}
+        if isinstance(shown, dict):
+            if entry.kind == "llm" and isinstance(shown.get("model"), str) and shown["model"].strip():
+                settings = dataclasses.replace(settings, llm_provider=entry.id, llm_model=shown["model"].strip())
+            elif entry.kind == "tts":
+                pick = {k: shown[k].strip() for k in ("model", "voice") if isinstance(shown.get(k), str) and shown[k].strip()}
+                if pick:
+                    settings = dataclasses.replace(settings, tts_provider=entry.id, tts_model=pick.get("model", ""), tts_voice=pick.get("voice", ""))
         if entry.id == "none":
             return {"ok": True, "message": "Text only mode is ready."}
         if entry.id == "whisper_local":
@@ -598,9 +633,14 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
         if len(text) > 1000:
             return err("That text is too long. Speech is limited to 1000 characters.", 413)
         provider_id = settings.tts_provider
+        # Settings' Test plays a sample of the voice on screen, saved or not.
+        preview = body.get("preview") if isinstance(body, dict) else None
+        if isinstance(preview, dict) and getattr(get_provider(str(preview.get("provider") or "")), "kind", "") == "tts":
+            provider_id = str(preview["provider"]).strip().lower()
+            settings = dataclasses.replace(settings, tts_provider=provider_id, tts_model=str(preview.get("model") or "").strip(), tts_voice=str(preview.get("voice") or "").strip())
         if provider_id == "none":
             return Response(status_code=204)
-        provider = get_provider(provider_id)
+        provider = provider_named(provider_id, settings)
         if provider is None:
             return err(f"Unknown text-to-speech provider '{provider_id}'.", 404)
         key = key_for(provider)
@@ -624,7 +664,7 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
                 resp = await client.post(url, headers=headers, json=payload)
         except httpx.ConnectError:
             if provider_id == "kokoro":
-                return err(f"Could not reach the local Kokoro server at {provider.base_url}.", 502)
+                return err(f"Could not reach the local voice server at {provider.base_url}. Start it, or fix its address in Settings > Voice.", 502)
             return err(redact(f"Could not reach {provider.label}. Check your connection and try again."), 502)
         except httpx.TimeoutException:
             return err(redact(f"{provider.label} timed out. Try again."), 502)
@@ -633,7 +673,30 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
             return err(redact(f"Could not reach {provider.label}. Check your connection and try again."), 502)
         if resp.status_code >= 400:
             return err(redact(f"{provider.label} returned status {resp.status_code}: {_excerpt(resp, key)}"), 502)
-        return Response(content=resp.content, media_type="audio/mpeg")
+        sent = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+        return Response(content=resp.content, media_type=sent if sent.startswith("audio/") else ("audio/wav" if provider.is_local else "audio/mpeg"))
+
+    @app.get("/api/voices")
+    async def voices(provider: str = "kokoro"):
+        """Voices a local speech server lists (Kokoro and most compatible servers)."""
+        entry = provider_named(provider)
+        if entry is None or entry.id != "kokoro":
+            return {"provider": provider, "voices": [], "message": "Only a local voice server lists its voices."}
+        try:
+            async with httpx.AsyncClient(transport=transport, timeout=5) as client:
+                resp = await client.get(entry.base_url.rstrip("/") + "/audio/voices", timeout=5)
+            data = resp.json() if resp.status_code < 400 else None
+        except Exception:
+            data = None
+        if data is None:
+            return {"provider": entry.id, "voices": [], "message": "This server does not list its voices. Type a voice name."}
+        items = data.get("voices", data.get("data", [])) if isinstance(data, dict) else data
+        names = []
+        for item in items if isinstance(items, list) else []:
+            name = item if isinstance(item, str) else (item.get("name") or item.get("id") or item.get("voice_id")) if isinstance(item, dict) else None
+            if isinstance(name, str) and name.strip() and name.strip() not in names:
+                names.append(name.strip())
+        return {"provider": entry.id, "voices": names[:200]}
 
     @app.get("/api/models/whisper")
     async def whisper_model():
@@ -724,6 +787,16 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
         llm = ChatClient(cfg.llm.base_url, cfg.llm.model, api_key=cfg.api_key, timeout_s=cfg.llm.timeout_s, temperature=cfg.llm.temperature)
         return Agent(cfg, persona_obj, Memory(mem_path), llm, audit_log=audit_path, companion_name=load_settings_safe().companion_name), cfg
 
+    def chat_body(provider: Provider, model: str, messages: list, temperature: float) -> dict:
+        body = {"model": model, "messages": messages, "temperature": temperature, "stream": True}
+        if provider.is_local:
+            # A spoken reply cannot wait on hidden reasoning: on a local
+            # llama.cpp-style server it cut the first word from ~3.5 s to
+            # ~0.8 s. Servers that do not know the key ignore it; cloud APIs
+            # are left alone (OpenAI rejects unknown parameters).
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        return body
+
     def screen_frame(value: Any) -> str | None:
         # One shared-screen frame per turn, as a data URL the page captured.
         if not isinstance(value, str) or len(value) > 8_000_000:
@@ -744,7 +817,7 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
 
     async def stream_turn(websocket: WebSocket, agent: Agent, cfg: Any, text: str, pending: list, inbox: asyncio.Queue, image: str | None = None) -> str:
         settings = load_settings_safe()
-        provider = get_provider(settings.llm_provider) or get_provider("llamacpp")
+        provider = provider_named(settings.llm_provider, settings) or provider_named("llamacpp", settings)
         assert provider is not None
         key = key_for(provider)
         try:
@@ -752,8 +825,10 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
             # "Remember that ..." is saved before recall, so this very reply
             # already knows it, and the page can show it was kept.
             explicit = explicit_memory(text)
+            agent.just_saved_ids = set()
             if explicit:
                 fact_id = agent.memory.remember(explicit, source="you said")
+                agent.just_saved_ids = {fact_id}
                 await websocket.send_json({"type": "remembered", "fact": {"id": fact_id, "text": explicit, "source": "you said"}})
             recalled = list(agent.memory.recall(text, agent._recall_k()) or [])
         except Exception:
@@ -799,7 +874,7 @@ def create_app(config_path: str | Path = "config.yaml", *, secret_store: SecretS
         async def produce() -> None:
             try:
                 async with httpx.AsyncClient(transport=transport, timeout=60) as client:
-                    async with client.stream("POST", provider.base_url.rstrip("/") + "/chat/completions", headers=headers_for(provider, key, json_body=True), json={"model": model, "messages": messages, "temperature": float(getattr(cfg.llm, "temperature", 0.7)), "stream": True}) as resp:
+                    async with client.stream("POST", provider.base_url.rstrip("/") + "/chat/completions", headers=headers_for(provider, key, json_body=True), json=chat_body(provider, model, messages, float(getattr(cfg.llm, "temperature", 0.7)))) as resp:
                         if resp.status_code >= 400:
                             await resp.aread()
                             if image and resp.status_code not in (401, 403, 429):

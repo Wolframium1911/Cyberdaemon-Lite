@@ -14,7 +14,7 @@ from cdlite.voice import stt as stt_mod
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "cdlite" / "web"
-NOT_INSTALLED = 'Local Whisper is not installed. Run: pip install "cd-lite[voice]"'
+NOT_INSTALLED = "Local Whisper is not installed. Run install.bat --voice (or ./install.sh --voice), then restart CD Lite."
 # The page's own wording for the same state: the installer the README tells people to run.
 WEB_NOT_INSTALLED = 'Local Whisper needs the voice extra. Run install.bat --voice (or ./install.sh --voice), or pick Groq below for free cloud listening.'
 
@@ -166,8 +166,9 @@ def test_whisper_status_distinguishes_not_installed(tmp_path, monkeypatch):
 def test_readme_local_whisper_section():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = seg(readme, "## Local Whisper", "## Project layout")
-    assert 'pip install "cd-lite[voice]"' in section
-    assert 'pip install "cd-lite[voice-gpu]"' in section
+    # CD Lite is not on PyPI: a pip hint by package name would install a stranger's package.
+    assert "install.bat --voice" in section and "./install.sh --voice" in section and "--voice-gpu" in section
+    assert 'pip install "cd-lite' not in section
 
 
 # ---------- 2. Reconnect token refresh ----------

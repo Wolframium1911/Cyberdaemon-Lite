@@ -416,9 +416,13 @@ function refreshLocalDots() {
   if (voiceRefs) {
     const ready = detect.whisper_status === "ready";
     voiceRefs.whisperDot.className = `dot ${ready ? "dot-on" : "dot-off"}`;
-    if (ready) voiceRefs.whisperText.textContent = "Ready";
+    const onCpu = ready && detect.whisper_device === "cpu";
+    if (ready) voiceRefs.whisperText.textContent = onCpu ? "Ready · CPU" : "Ready";
     else if (detect.whisper_status === "not_installed") voiceRefs.whisperText.textContent = "Not installed";
     else voiceRefs.whisperText.textContent = "Not downloaded";
+    // Measured on an 8-core desktop: ~10 s per sentence on the CPU. Say so,
+    // rather than let a slow reply look like she is not listening.
+    voiceRefs.whisperCpuNote.hidden = !onCpu;
   }
 }
 
@@ -498,15 +502,16 @@ function buildBrainSection() {
   testBtn.type = "button";
   const testMsg = el("p", "test-msg", "");
   testMsg.setAttribute("role", "status");
-  testBtn.addEventListener("click", () => runTest(selectedBrain, testBtn, testMsg));
+  testBtn.addEventListener("click", () => runTest(selectedBrain, testBtn, testMsg, { model: brainModelValue() }));
   testRow.append(testBtn, testMsg);
+  const address = buildAddressRow("brainAddress", () => selectedBrain, (id) => { if (id === selectedBrain) loadModels(id); });
 
-  // Model, free-only and Test sit inside the card you picked (selectBrain
-  // moves them), not at the bottom of a long list.
+  // Address, model, free-only and Test sit inside the card you picked
+  // (selectBrain moves them), not at the bottom of a long list.
   const config = el("div", "provider-config");
-  config.append(freeRow, modelRow, testRow);
+  config.append(freeRow, address.row, modelRow, testRow);
   brainEl.append(config);
-  Object.assign(brainRefs, { cards, freeRow, freeOnly, modelSelect, modelText, modelTextLabel, modelStatus, config });
+  Object.assign(brainRefs, { cards, freeRow, freeOnly, modelSelect, modelText, modelTextLabel, modelStatus, config, address });
 }
 
 function selectBrain(id) {
@@ -521,6 +526,7 @@ function selectBrain(id) {
     if (setupStep === 3) { document.getElementById("setupNext").textContent = "Finish"; document.getElementById("setupError").hidden = true; }
   }
   if (brainRefs.freeRow) brainRefs.freeRow.hidden = id !== "openrouter";
+  if (brainRefs.address) paintAddressRow(brainRefs.address, id);
   const chosen = brainRefs.cards && brainRefs.cards[id];
   if (chosen && brainRefs.config) chosen.card.append(brainRefs.config);
   syncSettingsTabStatus();
@@ -783,7 +789,14 @@ function buildVoiceSection() {
   voiceInput.type = "text";
   voiceInput.id = "ttsVoice";
   voiceInput.placeholder = "af_heart, alloy, ash, echo, fable, nova...";
-  voiceRow.append(voiceLabel, voiceInput);
+  // A local server that lists its voices gets a dropdown instead of a guess.
+  const voiceSelect = document.createElement("select");
+  voiceSelect.id = "ttsVoiceList";
+  voiceSelect.hidden = true;
+  voiceSelect.setAttribute("aria-label", "Voice");
+  voiceSelect.addEventListener("change", () => { voiceInput.value = voiceSelect.value; });
+  voiceRow.append(voiceLabel, voiceInput, voiceSelect);
+  const ttsAddress = buildAddressRow("ttsAddress", () => selectedTTS, (id) => { if (id === selectedTTS) void loadVoices(id); });
 
   const testRow = el("div", "test-row");
   const testBtn = el("button", null, "Test");
@@ -791,12 +804,12 @@ function buildVoiceSection() {
   const testMsg = el("p", "test-msg", "");
   testMsg.setAttribute("role", "status");
   testBtn.addEventListener("click", async () => {
-    await runTest(selectedTTS, testBtn, testMsg);
-    await playTTSSample();
+    const shown = { provider: selectedTTS, model: modelSelect.value, voice: voiceInput.value.trim() };
+    if (await runTest(selectedTTS, testBtn, testMsg, shown)) await playTTSSample(shown);
   });
   testRow.append(testBtn, testMsg);
   const ttsConfig = el("div", "provider-config");
-  ttsConfig.append(modelRow, voiceRow, testRow);
+  ttsConfig.append(ttsAddress.row, modelRow, voiceRow, testRow);
   ttsSlot.append(ttsConfig);
   ttsTestRow = testRow;
 
@@ -851,11 +864,14 @@ function buildVoiceSection() {
   downloadBar.hidden = true;
   whisperBox.append(whisperDownloadMsg, whisperDownloadBtn, downloadBar);
   whisper.card.append(whisperBox);
+  const whisperCpuNote = el("p", "small-note warn-note", "Whisper is running on the CPU here, so each sentence takes 10 to 15 seconds to hear on an 8-core desktop. With an NVIDIA GPU, run install.bat --voice-gpu. Without one, Groq's free tier is the fast way to talk to her.");
+  whisperCpuNote.hidden = true;
+  whisper.card.append(whisperCpuNote);
   const note = el("p", "small-note", "Just talk: she listens hands-free once listening is set up. Hold Space for push-to-talk instead.");
   asrSlot.append(note);
 
   voiceEl.append(ttsSlot, asrSlot);
-  voiceRefs = { cards, modelRow, modelSelect, voiceRow, voiceInput, testRow: ttsTestRow, ttsConfig, sttRadios, sttCards: { whisper_local: whisper.card, groq_stt: groq.card, openai_stt: openai.card }, sttKeyWrap, groqKeyWrap, whisperDot, whisperText, whisperBox, whisperDownloadMsg, whisperDownloadBtn, downloadBar, downloadFill, ttsSlot, asrSlot, ttsSwitch: ttsSw.b, asrSwitch: asrSw.b, ttsSwitchSub: ttsSw.sub, asrSwitchSub: asrSw.sub };
+  voiceRefs = { cards, modelRow, modelSelect, voiceRow, voiceInput, voiceSelect, ttsAddress, testRow: ttsTestRow, ttsConfig, sttRadios, sttCards: { whisper_local: whisper.card, groq_stt: groq.card, openai_stt: openai.card }, sttKeyWrap, groqKeyWrap, whisperDot, whisperText, whisperCpuNote, whisperBox, whisperDownloadMsg, whisperDownloadBtn, downloadBar, downloadFill, ttsSlot, asrSlot, ttsSwitch: ttsSw.b, asrSwitch: asrSw.b, ttsSwitchSub: ttsSw.sub, asrSwitchSub: asrSw.sub };
   showVoiceSlot(voiceSlot);
 }
 
@@ -895,6 +911,35 @@ function selectTTS(id, fromSettings) {
   } else if (!refs.voiceInput.value.trim() && provider.default_voice) {
     refs.voiceInput.value = provider.default_voice;
   }
+  if (refs.ttsAddress) paintAddressRow(refs.ttsAddress, id);
+  void loadVoices(id);
+}
+
+let voiceListSeq = 0;
+async function loadVoices(id) {
+  const refs = voiceRefs;
+  if (!refs) return;
+  const seq = ++voiceListSeq;
+  const typeIt = () => { refs.voiceSelect.hidden = true; refs.voiceInput.hidden = false; };
+  if (id !== "kokoro") { typeIt(); return; }
+  let names = [];
+  try { names = (await api(`/api/voices?provider=${encodeURIComponent(id)}`)).voices || []; } catch { names = []; }
+  if (seq !== voiceListSeq || selectedTTS !== id) return;
+  if (!names.length) { typeIt(); return; }
+  while (refs.voiceSelect.firstChild) refs.voiceSelect.firstChild.remove();
+  for (const name of names) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    refs.voiceSelect.append(option);
+  }
+  // A voice this server does not have would fail on her first reply, so a
+  // listed one is picked; Save keeps it.
+  const typed = refs.voiceInput.value.trim();
+  refs.voiceSelect.value = names.includes(typed) ? typed : names[0];
+  refs.voiceInput.value = refs.voiceSelect.value;
+  refs.voiceSelect.hidden = false;
+  refs.voiceInput.hidden = true;
 }
 
 function selectSTT(id) {
@@ -1273,21 +1318,67 @@ function buildNameSection() {
 let nameSetupNote = null;
 
 /* ---------- shared test button ---------- */
-async function runTest(providerId, btn, msgEl) {
+// `shown` is what the card shows right now (model, voice), saved or not, so
+// Test tries the choice on screen rather than the last saved one.
+async function runTest(providerId, btn, msgEl, shown) {
   await savePendingKeys();
   btn.disabled = true;
   msgEl.textContent = "Testing...";
   msgEl.className = "test-msg";
   try {
-    const resp = await api(`/api/test/${encodeURIComponent(providerId)}`, { method: "POST" });
+    const resp = await api(`/api/test/${encodeURIComponent(providerId)}`, shown ? { method: "POST", body: shown } : { method: "POST" });
     let message = resp.message || (resp.ok ? "Working." : "Not working yet.");
     if (/402/.test(message)) message = "402 Payment Required — this key has no credits/billing for this model. Free models may work elsewhere; check billing or pick another provider. (" + new Date().toLocaleTimeString() + ")";
     msgEl.textContent = message;
     msgEl.className = `test-msg ${resp.ok ? "ok" : "bad"}`;
+    return Boolean(resp.ok);
   } catch (err) {
     msgEl.textContent = err.message;
     msgEl.className = "test-msg bad";
+    return false;
   } finally { btn.disabled = false; }
+}
+
+/* ---------- a local app's server address ---------- */
+const ADDRESS_PROVIDERS = ["ollama", "lmstudio", "llamacpp", "kokoro"];
+// Saved the moment it changes (like Free-only), so the card can re-check the
+// server at its new place: the status dot, then its models or voices.
+function buildAddressRow(inputId, currentId, after) {
+  const row = el("div", "field-row address-row");
+  const label = el("label", null, "Server address");
+  label.htmlFor = inputId;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = inputId;
+  input.inputMode = "url";
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  const note = el("p", "small-note", "");
+  const refs = { row, input, note };
+  input.addEventListener("change", async () => {
+    const id = currentId();
+    const provider = providersById[id];
+    if (!provider) return;
+    const urls = { ...((settings && settings.local_urls) || {}) };
+    const typed = input.value.trim().replace(/\/+$/, "");
+    if (!typed || typed === provider.default_base_url) delete urls[id]; else urls[id] = typed;
+    if (!(await saveSettings({ local_urls: urls }))) return;
+    provider.base_url = ((settings && settings.local_urls) || {})[id] || provider.default_base_url;
+    paintAddressRow(refs, id);
+    await refreshBrainDetect();
+    after(id);
+  });
+  row.append(label, input, note);
+  return refs;
+}
+function paintAddressRow(refs, id) {
+  const provider = providersById[id] || {};
+  refs.row.hidden = !ADDRESS_PROVIDERS.includes(id);
+  if (refs.row.hidden) return;
+  refs.input.value = provider.base_url || "";
+  refs.input.placeholder = provider.default_base_url || "";
+  const moved = provider.default_base_url && provider.base_url !== provider.default_base_url;
+  refs.note.textContent = moved ? `Usually ${provider.default_base_url}. Clear the field to go back to it.` : "Change it if your server runs on another port or another computer.";
 }
 
 /* ---------- data loading / applying ---------- */
@@ -2284,6 +2375,7 @@ const speechState = {
   enabled: speakerStored === null ? true : speakerStored === "true",
   buffer: "",
   queue: [],
+  ahead: null,
   playing: false,
   pumping: false,
   replyDone: true,
@@ -2377,7 +2469,7 @@ function toggleSpeaker() {
 }
 
 function speechIsActive() {
-  return Boolean(speechState.playing || speechState.pumping || speechState.source || speechState.queue.length);
+  return Boolean(speechState.playing || speechState.pumping || speechState.source || speechState.queue.length || speechState.ahead);
 }
 
 function ensureAudioContext() {
@@ -2530,6 +2622,7 @@ function flushSpeechRemainder() {
 function stopSpeechPlayback() {
   speechState.generation += 1;
   speechState.queue = [];
+  speechState.ahead = null;
   speechState.buffer = "";
   speechState.replyDone = true;
   speechState.playing = false;
@@ -2543,6 +2636,32 @@ function stopSpeechPlayback() {
   stageApi.setSpeaking(false);
   stageApi.setLevel(0);
   refreshDuplexState();
+}
+
+// Her next sentence is made while this one plays. Fetching it only after
+// playback left a 14 s silence between two sentences on a local voice server
+// that needs ~10 s a sentence. One ahead, not all: a local server works
+// through requests one at a time anyway.
+function fetchSpeech(sentence) {
+  return fetch("/api/tts", {
+    method: "POST",
+    headers: { "X-CDLite-Token": TOKEN, "Content-Type": "application/json" },
+    body: JSON.stringify({ text: sentence }),
+  }).then(async (resp) => {
+    if (resp.status === 204) return { off: true };
+    return resp.ok ? { bytes: await resp.arrayBuffer() } : {};
+  }).catch(() => ({}));
+}
+function speechAhead() {
+  if (!speechState.ahead && speechState.queue.length) {
+    speechState.ahead = { generation: speechState.generation, made: fetchSpeech(speechState.queue.shift()) };
+  }
+}
+function takeSpeech() {
+  speechAhead();
+  const next = speechState.ahead;
+  speechState.ahead = null;
+  return next && next.generation === speechState.generation ? next.made : null;
 }
 
 function playAudioBuffer(buffer) {
@@ -2573,43 +2692,40 @@ function playAudioBuffer(buffer) {
 }
 
 async function pumpSpeech() {
-  if (speechState.pumping || !speechState.enabled || speechState.voiceOffForReply) return;
+  if (!speechState.enabled || speechState.voiceOffForReply) return;
+  // Already speaking: a sentence that just arrived starts being made now.
+  if (speechState.pumping) { speechAhead(); return; }
   speechState.pumping = true;
   const generation = speechState.generation;
   try {
-    while (generation === speechState.generation && speechState.enabled && !speechState.voiceOffForReply && speechState.queue.length) {
-      const sentence = speechState.queue.shift();
+    while (generation === speechState.generation && speechState.enabled && !speechState.voiceOffForReply) {
+      const made = takeSpeech();
+      if (!made) break;
       speechState.playing = true;
       refreshDuplexState();
-      let resp = null;
-      try {
-        resp = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "X-CDLite-Token": TOKEN, "Content-Type": "application/json" },
-          body: JSON.stringify({ text: sentence }),
-        });
-      } catch { resp = null; }
+      const got = await made;
       if (generation !== speechState.generation || !speechState.enabled) break;
-      if (resp && resp.status === 204) {
+      if (got.off) {
         speechState.voiceOffForReply = true;
         speechState.queue = [];
+        speechState.ahead = null;
         break;
       }
-      if (!resp || !resp.ok) continue;
+      if (!got.bytes) continue;
       let audioBuffer = null;
       try {
-        const ctx = ensureAudioContext();
-        audioBuffer = await ctx.decodeAudioData(await resp.arrayBuffer());
+        audioBuffer = await ensureAudioContext().decodeAudioData(got.bytes);
       } catch { audioBuffer = null; }
       if (generation !== speechState.generation || !speechState.enabled) break;
       if (!audioBuffer) continue;
+      speechAhead();
       await playAudioBuffer(audioBuffer);
       if (generation !== speechState.generation) break;
     }
   } finally {
     speechState.playing = false;
     speechState.pumping = false;
-    if (generation === speechState.generation && !speechState.queue.length && !speechState.source) {
+    if (generation === speechState.generation && !speechState.queue.length && !speechState.ahead && !speechState.source) {
       stopLipSyncRaf();
       stageApi.setLevel(0);
       if (speechState.replyDone) stageApi.setSpeaking(false);
@@ -2618,13 +2734,13 @@ async function pumpSpeech() {
   }
 }
 
-async function playTTSSample() {
+async function playTTSSample(preview) {
   if (speechIsActive()) return;
   try {
     const resp = await fetch("/api/tts", {
       method: "POST",
       headers: { "X-CDLite-Token": TOKEN, "Content-Type": "application/json" },
-      body: JSON.stringify({ text: "Hi, I'm ready." }),
+      body: JSON.stringify(preview ? { text: "Hi, I'm ready.", preview } : { text: "Hi, I'm ready." }),
     });
     if (resp.status === 204 || !resp.ok) return;
     const ctx = ensureAudioContext();

@@ -21,7 +21,9 @@ def build_payload(provider_id: str, *, text: str, model: str = "", voice: str = 
         if reference:
             payload["reference_id"] = reference
         return payload
-    return {"model": model, "voice": voice, "input": text, "response_format": "mp3"}
+    # A local server gets WAV: every OpenAI-compatible speech server speaks it
+    # (some speak nothing else), and size does not matter over loopback.
+    return {"model": model, "voice": voice, "input": text, "response_format": "wav" if provider_id == "kokoro" else "mp3"}
 
 class PrintTTS:
     """TTS that prints ``[Name] text`` instead of speaking."""

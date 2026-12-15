@@ -48,7 +48,7 @@ PROVIDERS: tuple[Provider, ...] = (
     Provider("openai", "OpenAI", "llm", "Paid", "OpenAI cloud chat models.", True, "https://platform.openai.com/api-keys", "https://api.openai.com/v1"),
     Provider("fish", "Fish Audio", "tts", "Free / Paid", "Fish Audio cloud voices, with free and paid models.", True, "https://fish.audio/", "https://api.fish.audio", models=tuple(FISH_MODELS), default_model="s3-pro-free"),
     Provider("openai_tts", "OpenAI TTS", "tts", "Paid", "OpenAI text-to-speech using your OpenAI key.", True, "https://platform.openai.com/api-keys", "https://api.openai.com/v1", models=("tts-1", "gpt-4o-mini-tts"), default_model="tts-1", default_voice="alloy", key_provider="openai"),
-    Provider("kokoro", "Kokoro", "tts", "Local", "Local Kokoro voices served on your own computer.", False, None, "http://127.0.0.1:8880/v1", models=("kokoro",), default_model="kokoro", default_voice="af_heart"),
+    Provider("kokoro", "Local voice server", "tts", "Local", "Kokoro, or any OpenAI-compatible speech server on your computer.", False, None, "http://127.0.0.1:8880/v1", models=("kokoro",), default_model="kokoro", default_voice="af_heart"),
     Provider("none", "None (text only)", "tts", "Local", "No voice output; replies stay as text.", False, None, ""),
     Provider("whisper_local", "Whisper (local)", "stt", "Local", "Speech-to-text on your own computer with faster-whisper.", False, None, "", models=("large-v3-turbo",), default_model="large-v3-turbo"),
     Provider("openai_stt", "OpenAI STT", "stt", "Paid", "OpenAI speech-to-text using your OpenAI key.", True, "https://platform.openai.com/api-keys", "https://api.openai.com/v1", models=("gpt-4o-mini-transcribe",), default_model="gpt-4o-mini-transcribe", key_provider="openai"),

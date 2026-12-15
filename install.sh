@@ -16,6 +16,9 @@ fi
 TARGET="-e .[keyring]"
 if [ "${1:-}" = "--voice" ]; then
   TARGET="-e .[voice,keyring]"
+elif [ "${1:-}" = "--voice-gpu" ]; then
+  # The CUDA 12 libraries, so Whisper runs on an NVIDIA GPU.
+  TARGET="-e .[voice-gpu,keyring]"
 fi
 if command -v uv >/dev/null 2>&1; then
   echo "CD Lite uses its own .venv folder in this directory."

@@ -165,7 +165,7 @@ def test_tts_kokoro_body_shape(tmp_path):
     (request,) = captured["requests"]
     assert request.headers.get("authorization") is None
     assert json.loads(request.content) == {
-        "model": "kokoro", "voice": "af_heart", "input": "local voice", "response_format": "mp3"}
+        "model": "kokoro", "voice": "af_heart", "input": "local voice", "response_format": "wav"}
 
 
 def test_tts_none_returns_204_without_upstream_call(tmp_path):
@@ -260,3 +260,93 @@ def test_web_voice_wiring_present():
     assert "speakerBtn" in html and "speakerBtn" in js
     for token in ("MediaRecorder", "/api/stt", "/api/tts", "createAnalyser"):
         assert token in js, token
+
+
+# ---------- local servers on their own address (tested against a real one) ----------
+
+def _wav_server(captured, voices=None, refuse=None):
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured.setdefault("requests", []).append(request)
+        if request.url.path.endswith("/audio/voices"):
+            return httpx.Response(200, json=voices if voices is not None else {"voices": []})
+        if refuse:
+            return httpx.Response(400, json={"error": {"message": refuse, "type": "server_error"}})
+        return httpx.Response(200, content=b"RIFFfake", headers={"Content-Type": "audio/wav"})
+    return handler
+
+
+def test_local_voice_server_on_its_own_address_speaks_wav(tmp_path):
+    captured = {}
+    client, *_ = make_client(tmp_path, _wav_server(captured), {
+        "tts_provider": "kokoro", "tts_voice": "ember", "local_urls": {"kokoro": "http://127.0.0.1:8083/v1/"}})
+    resp = client.post("/api/tts", json={"text": "hi"}, headers=AUTH)
+    assert resp.status_code == 200 and resp.content == b"RIFFfake"
+    assert resp.headers["content-type"] == "audio/wav"
+    (request,) = captured["requests"]
+    assert str(request.url) == "http://127.0.0.1:8083/v1/audio/speech"
+    assert json.loads(request.content)["response_format"] == "wav"
+    listed = {p["id"]: p for p in client.get("/api/providers").json()["providers"]}
+    assert listed["kokoro"]["base_url"] == "http://127.0.0.1:8083/v1"
+    assert listed["kokoro"]["default_base_url"] == "http://127.0.0.1:8880/v1"
+
+
+def test_local_voice_server_lists_its_voices_in_either_shape(tmp_path):
+    for shape in ({"voices": [{"name": "aurora", "kind": "registered"}, {"name": "ember"}]}, {"voices": ["aurora", "ember"]}, ["aurora", "ember"]):
+        captured = {}
+        client, *_ = make_client(tmp_path, _wav_server(captured, voices=shape), {"local_urls": {"kokoro": "http://127.0.0.1:8083/v1"}})
+        data = client.get("/api/voices?provider=kokoro").json()
+        assert data["voices"] == ["aurora", "ember"], shape
+        assert str(captured["requests"][-1].url) == "http://127.0.0.1:8083/v1/audio/voices"
+
+
+def test_test_button_tries_the_voice_on_screen_and_says_why_it_was_refused(tmp_path):
+    captured = {}
+    client, *_ = make_client(tmp_path, _wav_server(captured, refuse="unknown voice 'af_heart'"), {"tts_provider": "kokoro", "tts_voice": "af_heart"})
+    bad = client.post("/api/test/kokoro", headers=AUTH).json()
+    assert bad["ok"] is False and "unknown voice 'af_heart'" in bad["message"]
+    captured.clear()
+    client2, *_ = make_client(tmp_path, _wav_server(captured), {"tts_provider": "kokoro", "tts_voice": "af_heart"})
+    good = client2.post("/api/test/kokoro", json={"voice": "ember"}, headers=AUTH).json()
+    assert good["ok"] is True
+    assert json.loads(captured["requests"][-1].content)["voice"] == "ember"
+
+
+def test_server_addresses_are_checked():
+    from cdlite.settings import validate_settings
+    assert validate_settings({"local_urls": {"llamacpp": " http://192.168.1.20:8080/v1/ ", "kokoro": ""}}) == {"local_urls": {"llamacpp": "http://192.168.1.20:8080/v1"}}
+    for bad in ({"openai": "http://x"}, {"llamacpp": "ftp://x"}, {"llamacpp": "http://user:pw@x/v1"}, {"llamacpp": "not a url"}, ["http://x"]):
+        try:
+            validate_settings({"local_urls": bad})
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
+def test_sample_plays_the_voice_on_screen_not_the_saved_one(tmp_path):
+    captured = {}
+    client, *_ = make_client(tmp_path, _wav_server(captured), {"tts_provider": "none", "local_urls": {"kokoro": "http://127.0.0.1:8083/v1"}})
+    assert client.post("/api/tts", json={"text": "hi"}, headers=AUTH).status_code == 204
+    resp = client.post("/api/tts", json={"text": "hi", "preview": {"provider": "kokoro", "model": "kokoro", "voice": "willow"}}, headers=AUTH)
+    assert resp.status_code == 200
+    sent = json.loads(captured["requests"][-1].content)
+    assert sent["voice"] == "willow" and str(captured["requests"][-1].url).startswith("http://127.0.0.1:8083/v1/")
+    # A preview cannot name a provider that is not a voice.
+    assert client.post("/api/tts", json={"text": "hi", "preview": {"provider": "openrouter"}}, headers=AUTH).status_code == 204
+
+
+def test_page_wires_address_voice_list_and_on_screen_test():
+    js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'runTest(selectedBrain, testBtn, testMsg, { model: brainModelValue() })' in js
+    assert 'if (await runTest(selectedTTS, testBtn, testMsg, shown)) await playTTSSample(shown);' in js
+    assert 'api(`/api/voices?provider=${encodeURIComponent(id)}`)' in js
+    assert 'const ADDRESS_PROVIDERS = ["ollama", "lmstudio", "llamacpp", "kokoro"];' in js
+    assert 'saveSettings({ local_urls: urls })' in js
+
+
+def test_next_sentence_is_made_while_this_one_plays():
+    js = (WEB_DIR / "app.js").read_text(encoding="utf-8")
+    pump = js[js.index("async function pumpSpeech() {"):js.index("async function playTTSSample(")]
+    # The look-ahead starts before playback is awaited, never after it.
+    assert "speechAhead();\n      await playAudioBuffer(audioBuffer);" in pump
+    assert "if (speechState.pumping) { speechAhead(); return; }" in pump
+    assert "speechState.ahead = null;" in js[js.index("function stopSpeechPlayback() {"):]

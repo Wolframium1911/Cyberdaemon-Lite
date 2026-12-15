@@ -59,9 +59,9 @@ start.bat
 
 ## The free path
 
-1. **Brain:** create a free key at [openrouter.ai/keys](https://openrouter.ai/keys) and paste it in setup. Setup lists OpenRouter's free models and picks one for you. If you already run Ollama, LM Studio or llama.cpp, setup finds it and picks it instead, and no key is needed.
+1. **Brain:** create a free key at [openrouter.ai/keys](https://openrouter.ai/keys) and paste it in setup. Setup lists OpenRouter's free models and picks one for you. If you already run Ollama, LM Studio or llama.cpp, setup finds it and picks it instead, and no key is needed. A server on another port or another computer works too: set its **Server address** on its card.
 2. **Hearing you:** in **Settings > Voice > Your voice (ASR)**, pick **Groq Whisper (cloud, free tier)** and paste a free key from https://console.groq.com/keys . Groq's free plan allows 100 transcription requests a day (10 a minute) with the whisper-large-v3-turbo model. Or install the voice extra and use **Whisper (local)**, which never leaves your computer (see [Local Whisper](#local-whisper)).
-3. **Her voice:** in **Settings > Voice > Her voice (TTS)**, pick **Fish Audio** (free models with a free key) or **Kokoro** (a free local server). Or leave her text-only.
+3. **Her voice:** in **Settings > Voice > Her voice (TTS)**, pick **Fish Audio** (free models with a free key) or a **Local voice server**: Kokoro, or any OpenAI-compatible speech server on your computer. Set its address, and its voices fill the Voice list. Or leave her text-only.
 
 ![Settings: separate slots for her voice and yours](docs/img/cd-lite-settings-voice.png)
 
@@ -103,19 +103,16 @@ Recall uses SQLite FTS5 with bm25 ranking, and falls back to word overlap when F
 
 ## Local Whisper
 
-Typing works without any speech-to-text. To hear you on your own computer, install the voice extra (or run `install.bat --voice`):
+Typing works without any speech-to-text. To hear you on your own computer, run the installer again with the voice extra:
 
 ```sh
-pip install "cd-lite[voice]"
-```
-
-With an NVIDIA GPU, add the CUDA libraries so transcription runs on the GPU instead of falling back to the CPU:
-
-```sh
-pip install "cd-lite[voice-gpu]"
+install.bat --voice        # Windows
+./install.sh --voice       # macOS and Linux
 ```
 
 Then download the model (large-v3-turbo, about 1.6 GB) from its card in **Settings > Voice > Your voice (ASR)**; a progress bar shows the download.
+
+**Use a GPU if you have one.** On an NVIDIA card, install with `--voice-gpu` instead: it adds the CUDA 12 libraries (about 3 GB on disk). On the CPU, large-v3-turbo takes 10 to 15 seconds per spoken sentence on an 8-core desktop, which is too slow to talk to; the ASR card says so when it happens. Without a GPU, **Groq** (free key) is the fast way to talk to her.
 
 ## Privacy and security
 

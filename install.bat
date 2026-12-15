@@ -7,6 +7,8 @@ python -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)
 if errorlevel 1 goto :no_python
 set "TARGET=-e ."
 if "%~1"=="--voice" set "TARGET=-e .[voice]"
+rem --voice-gpu adds the CUDA 12 libraries so Whisper runs on an NVIDIA GPU.
+if "%~1"=="--voice-gpu" set "TARGET=-e .[voice-gpu]"
 where uv >nul 2>nul
 if not errorlevel 1 goto :use_uv
 python -m venv .venv

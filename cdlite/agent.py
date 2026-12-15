@@ -8,6 +8,20 @@ from typing import Any
 from .guards import reply as reply_guard
 from .tools import Tools
 
+
+def _when(ts: Any) -> str:
+    """A stored UTC timestamp as the user's day: today, yesterday, or the date."""
+    text = str(ts or "")
+    if not text:
+        return "unknown"
+    try:
+        stamp = datetime.fromisoformat(text)
+        day = (stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)).astimezone().date()
+    except ValueError:
+        return text[:10]
+    delta = (datetime.now().astimezone().date() - day).days
+    return "today" if delta == 0 else "yesterday" if delta == 1 else day.isoformat()
+
 @dataclass
 class TurnResult:
     """Result of one agent turn."""
@@ -51,6 +65,9 @@ class Agent:
         self.last_turn_id: int | None = None
         self.last_fact_ids: list[Any] = []
         self.last_recalled: list[Any] = []
+        # Facts saved from the message being answered: shown as "just now", so
+        # she acknowledges them instead of claiming she already knew.
+        self.just_saved_ids: set[Any] = set()
 
     def _recall_k(self) -> int:
         try: return int(_get(_get(self.config, "memory"), "recall_k", 5))
@@ -59,10 +76,17 @@ class Agent:
     def _evidence_block(self, recalled: list[Any]) -> str:
         if not recalled:
             return "Evidence: none"
-        lines = ["Evidence:"]
-        for fact in recalled:
-            ts = _get(fact, "ts", "")
-            lines.append(f"- {_get(fact, 'text', '')} [{_get(fact, 'source', 'unknown') or 'unknown'}, {str(ts)[:10] if ts else 'unknown'}]")
+        fresh = [f for f in recalled if _get(f, "id") in self.just_saved_ids]
+        known = [f for f in recalled if _get(f, "id") not in self.just_saved_ids]
+        lines: list[str] = []
+        # A bare list read as old memory: a fact saved from this very message
+        # came back as "I already had that noted". Say which is which.
+        if fresh:
+            lines.append("Evidence, saved just now from the user's latest message (new to you: acknowledge it, never say you already knew it):")
+            lines += [f"- {_get(f, 'text', '')} [{_get(f, 'source', 'unknown') or 'unknown'}, just now]" for f in fresh]
+        if known:
+            lines.append("Evidence, what you remember from before (where you learned it, when):")
+            lines += [f"- {_get(f, 'text', '')} [{_get(f, 'source', 'unknown') or 'unknown'}, {_when(_get(f, 'ts', ''))}]" for f in known]
         return "\n".join(lines)
 
     def _companion_name(self) -> str:

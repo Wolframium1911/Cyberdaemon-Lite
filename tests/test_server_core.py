@@ -374,7 +374,7 @@ def test_doctor_says_when_keys_live_in_memory_only(tmp_path, monkeypatch, capsys
     assert run_doctor(cfg, opener=lambda request, timeout=None: Resp()) == 1
     out = capsys.readouterr().out
     assert "OpenRouter: keys can only be kept in memory on this system" in out
-    assert 'pip install "cd-lite[keyring]"' in out
+    assert 'pip install -e ".[keyring]"' in out
 
 
 def test_stream_turn_catches_asyncio_timeout_on_every_python():

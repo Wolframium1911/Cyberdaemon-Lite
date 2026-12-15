@@ -7,7 +7,7 @@ from ..models import WHISPER_FILES, WHISPER_REPO, WHISPER_REVISION
 
 log = logging.getLogger(__name__)
 
-WHISPER_NOT_INSTALLED_MESSAGE = 'Local Whisper is not installed. Run: pip install "cd-lite[voice]"'
+WHISPER_NOT_INSTALLED_MESSAGE = "Local Whisper is not installed. Run install.bat --voice (or ./install.sh --voice), then restart CD Lite."
 
 try:
     from huggingface_hub import snapshot_download as _OrigSnapshotDownload
@@ -121,8 +121,54 @@ def _get_whisper_model(path: str) -> Any:
             _add_nvidia_dll_directories()
             log.info("Loading local Whisper on %s (%s)", device, compute_type)
             _whisper_cache.clear()
-            _whisper_cache.update(key=key, model=cls(path, device=device, compute_type=compute_type))
+            options: dict[str, Any] = {"device": device, "compute_type": compute_type}
+            if device == "cpu":
+                options["cpu_threads"] = _cpu_threads()
+            _whisper_cache.update(key=key, model=cls(path, **options))
         return _whisper_cache["model"]
+
+
+def _cpu_threads() -> int:
+    """One thread per physical core. faster-whisper's default of 4 left half
+    of an 8-core CPU idle: 16.0 s for a 3 s sentence, 11.3 s with 8 threads
+    (an 8-core desktop CPU, nothing else running)."""
+    return max(4, (os.cpu_count() or 8) // 2)
+
+
+def loaded_device() -> str | None:
+    """Where the loaded model runs ("cuda" or "cpu"), or None before it loads."""
+    key = _whisper_cache.get("key")
+    return key[1] if isinstance(key, tuple) and len(key) > 1 and "model" in _whisper_cache else None
+
+
+def _prove_device(path: str, model: Any) -> None:
+    """Run one second of silence through a freshly loaded model.
+
+    Loading on the GPU succeeds even when the CUDA math libraries are missing;
+    the failure only came on the first transcription, so the user's first
+    sentence paid for a GPU attempt, a reload and a CPU run. Here the warm-up
+    pays instead, and the GPU memory is given back at once.
+    """
+    global _force_cpu
+    if not hasattr(model, "transcribe"):
+        return
+    try:
+        import io, wave
+        silence = io.BytesIO()
+        with wave.open(silence, "wb") as clip:
+            clip.setnchannels(1)
+            clip.setsampwidth(2)
+            clip.setframerate(16000)
+            clip.writeframes(b"\0\0" * 16000)
+        silence.seek(0)
+        segments, _info = model.transcribe(silence, beam_size=1, vad_filter=False, language="en")
+        list(segments)
+    except Exception as exc:
+        if _force_cpu or _device_compute()[0] != "cuda" or not _is_cuda_error(exc):
+            raise
+        _force_cpu = True
+        log.warning("Whisper CUDA failed during warm-up (%s); using the CPU", exc)
+        _get_whisper_model(path)
 
 
 def warm_up_local_whisper() -> bool:
@@ -150,8 +196,8 @@ def warm_up_local_whisper() -> bool:
     def _warm() -> None:
         global _whisper_warming
         try:
-            _get_whisper_model(path)
-            log.info("Local Whisper is warmed up and ready")
+            _prove_device(path, _get_whisper_model(path))
+            log.info("Local Whisper is warmed up and ready on %s", loaded_device() or "an unknown device")
         except Exception as exc:
             log.warning("Whisper warm-up failed: %s", exc)
         finally:

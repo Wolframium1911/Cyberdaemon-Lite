@@ -549,3 +549,35 @@ def test_cd_face_css_and_app_routing():
     assert "function routedState(value)" in stage_js
     assert "setState: routedState" in stage_js
     assert 'stageRoot.classList.toggle("cd-face", !avatarApi)' in stage_js
+
+
+def test_warm_up_proves_the_gpu_and_falls_back_before_the_first_sentence(monkeypatch):
+    """Loading on CUDA succeeds without cuBLAS; only running fails. Warm-up runs
+    one second of silence so the fallback happens there, not on a sentence."""
+    loads = []
+
+    class GpuWithoutCublas:
+        def transcribe(self, audio, **kwargs):
+            raise RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
+
+    monkeypatch.setattr(stt_mod, "_force_cpu", False)
+    monkeypatch.setattr(stt_mod, "_device_compute", lambda: ("cpu", "int8") if stt_mod._force_cpu else ("cuda", "int8_float16"))
+    monkeypatch.setattr(stt_mod, "_get_whisper_model", lambda path: loads.append(stt_mod._device_compute()[0]) or GpuWithoutCublas())
+    stt_mod._prove_device("/fake/whisper-model", GpuWithoutCublas())
+    assert stt_mod._force_cpu is True and loads == ["cpu"]
+
+
+def test_cpu_whisper_uses_every_physical_core(monkeypatch):
+    monkeypatch.setattr(stt_mod.os, "cpu_count", lambda: 16)
+    assert stt_mod._cpu_threads() == 8
+    monkeypatch.setattr(stt_mod.os, "cpu_count", lambda: 4)
+    assert stt_mod._cpu_threads() == 4
+    src = (ROOT / "cdlite" / "voice" / "stt.py").read_text(encoding="utf-8")
+    assert 'options["cpu_threads"] = _cpu_threads()' in src
+
+
+def test_asr_card_says_when_whisper_runs_on_the_cpu():
+    js = (ROOT / "cdlite" / "web" / "app.js").read_text(encoding="utf-8")
+    assert 'const onCpu = ready && detect.whisper_device === "cpu";' in js
+    assert "voiceRefs.whisperCpuNote.hidden = !onCpu;" in js
+    assert "install.bat --voice-gpu" in js

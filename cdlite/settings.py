@@ -5,13 +5,17 @@ Other config sections are preserved. API keys never live here.
 """
 from __future__ import annotations
 import os, tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
 from pathlib import Path
 from typing import Any
 import yaml
 from .providers import get_provider, providers_for_kind
 
-FIELDS = ("llm_provider", "llm_model", "openrouter_free_only", "tts_provider", "tts_voice", "tts_model", "stt_provider", "duplex", "onboarded", "companion_name")
+FIELDS = ("llm_provider", "llm_model", "openrouter_free_only", "tts_provider", "tts_voice", "tts_model", "stt_provider", "duplex", "onboarded", "companion_name", "local_urls")
+# Local apps whose server address can be changed (a server on another port
+# or another computer). Unset means the provider's usual address.
+LOCAL_URL_PROVIDERS = ("ollama", "lmstudio", "llamacpp", "kokoro")
 
 
 @dataclass
@@ -26,6 +30,7 @@ class AppSettings:
     duplex: str = "full"
     onboarded: bool = False
     companion_name: str = "CD"
+    local_urls: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         return {name: getattr(self, name) for name in FIELDS}
@@ -80,7 +85,33 @@ def validate_settings(data: dict[str, Any]) -> dict[str, Any]:
         if len(stripped) > 32:
             raise ValueError("companion_name must be at most 32 characters.")
         cleaned["companion_name"] = stripped or "CD"
+    if "local_urls" in data:
+        cleaned["local_urls"] = _check_local_urls(data["local_urls"])
     return cleaned
+
+
+def _check_local_urls(value: Any) -> dict[str, str]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("local_urls must map a local app to its server address.")
+    out: dict[str, str] = {}
+    for provider_id, url in value.items():
+        pid = str(provider_id or "").strip().lower()
+        if pid not in LOCAL_URL_PROVIDERS:
+            raise ValueError(f"'{pid}' has no server address to set. Choose one of: {', '.join(LOCAL_URL_PROVIDERS)}.")
+        text = str(url or "").strip().rstrip("/")
+        if not text:
+            continue  # blank means the usual address
+        if len(text) > 200 or any(c.isspace() for c in text):
+            raise ValueError(f"The server address for {pid} is not a valid address.")
+        parsed = urlparse(text)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            raise ValueError(f"The server address for {pid} must look like http://127.0.0.1:8080/v1.")
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError(f"The server address for {pid} must be a plain address, with no password or query.")
+        out[pid] = text
+    return out
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:

@@ -301,3 +301,51 @@ def test_persona_name_note_follows_her_name_live():
     assert "nameInput.value" in now and "companionNameValue()" in now
     assert "paintPersonaNameNote();" in seg(js, "function syncCompanionNameUI()", "syncBrainChip();")
     assert 'if (name === "persona") paintPersonaNameNote();' in seg(js, "function selectTab(name, focus = false)", "for (const btn of")
+
+
+# ---------- local brains (tested against a real llama.cpp-style server) ----------
+
+def test_local_brain_asks_for_no_hidden_reasoning_cloud_does_not(tmp_path):
+    import json as _json
+    client, store, calls = _memory_client(tmp_path)
+    store.set("openrouter", "sk-or-test-not-real")
+    with client.websocket_connect("/ws?token=t", headers={"Host": "127.0.0.1:8765"}) as ws:
+        ws.send_json({"type": "user_text", "text": "hi"})
+        while ws.receive_json()["type"] != "done":
+            pass
+    assert "chat_template_kwargs" not in _json.loads(calls[-1].content.decode("utf-8"))
+    from cdlite.server import app as app_mod
+    src = (ROOT / "cdlite" / "server" / "app.py").read_text(encoding="utf-8")
+    body = seg(src, "def chat_body(", "def screen_frame(")
+    assert "if provider.is_local:" in body and 'body["chat_template_kwargs"] = {"enable_thinking": False}' in body
+
+
+def test_fact_saved_this_message_reads_just_now():
+    from cdlite.agent import Agent
+    from cdlite.persona import Persona
+    from cdlite.memory import Memory
+    from cdlite.config import Config
+    mem = Memory(":memory:")
+    old = mem.remember("I live near the sea", source="you taught her")
+    new = mem.remember("my favourite tea is genmaicha", source="you said")
+    agent = Agent(Config(), Persona("CD", "You are {name}."), mem, None)
+    agent.just_saved_ids = {new}
+    block = agent._evidence_block(list(mem.facts()))
+    fresh_head = block.index("saved just now from the user's latest message")
+    known_head = block.index("what you remember from before")
+    assert fresh_head < block.index("- my favourite tea is genmaicha [you said, just now]") < known_head
+    # Stored in UTC, shown as the user's day.
+    assert "- I live near the sea [you taught her, today]" in block
+    from cdlite.agent import _when
+    assert _when("2001-02-03T12:00:00+00:00") == "2001-02-03" and _when("") == "unknown"
+
+
+def test_brain_on_its_own_address_is_used_for_chat(tmp_path):
+    from cdlite.settings import save_settings
+    client, store, calls = _memory_client(tmp_path)
+    save_settings(tmp_path / "config.yaml", {"llm_provider": "llamacpp", "llm_model": "m1", "local_urls": {"llamacpp": "http://127.0.0.1:9191/v1"}})
+    with client.websocket_connect("/ws?token=t", headers={"Host": "127.0.0.1:8765"}) as ws:
+        ws.send_json({"type": "user_text", "text": "hi"})
+        while ws.receive_json()["type"] not in ("done", "error"):
+            pass
+    assert str(calls[-1].url) == "http://127.0.0.1:9191/v1/chat/completions"
